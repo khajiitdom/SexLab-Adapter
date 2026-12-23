@@ -25,6 +25,16 @@ jobs:
           submodules: recursive
           fetch-depth: 0
 
+      - name: Fetch CommonLibSSE-NG
+        shell: pwsh
+        run: |
+          $commonLib = Join-Path $env:GITHUB_WORKSPACE "extern/CommonLibSSE-NG"
+          if (-not (Test-Path (Join-Path $commonLib "CMakeLists.txt"))) {
+            New-Item -ItemType Directory -Force (Split-Path $commonLib) | Out-Null
+            git clone --depth 1 --recurse-submodules https://github.com/CharmedBaryon/CommonLibSSE-NG.git $commonLib
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
       - name: Set up MSVC
         uses: ilammy/msvc-dev-cmd@v1
         with:
