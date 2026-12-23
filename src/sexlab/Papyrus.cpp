@@ -179,11 +179,16 @@ namespace Papyrus
                 return 0.0f;
             }
             RE::BSSpinLockGuard guard(face->lock);
-            const auto id = face->GetActiveExpression();
-            if (a_getId) {
-                return static_cast<float>(id);
+            // CommonLibSSE-NG exposes the expression keyframe data, but not GetActiveExpression().
+            // Match the native OStim/SexLab-compatible approach: the first expression with a positive weight is active.
+            const auto& expressions = face->expressionKeyFrame;
+            for (std::uint32_t id = 0; expressions.values && id < expressions.count; ++id) {
+                const auto value = expressions.values[id];
+                if (value > 0.0f) {
+                    return a_getId ? static_cast<float>(id) : value;
+                }
             }
-            return id < face->expressionKeyFrame.count ? face->expressionKeyFrame.values[id] : 0.0f;
+            return a_getId ? -1.0f : 0.0f;
         }
 
         void FaceClear(RE::StaticFunctionTag*, RE::Actor* a_actor, bool a_phonemes, bool a_modifiers, bool a_expression)
