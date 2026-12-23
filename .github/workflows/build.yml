@@ -1,0 +1,89 @@
+name: Build and Validate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: MSVC x64 / CMake / vcpkg
+    runs-on: windows-2022
+    steps:
+      - name: Checkout repository and submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Set up MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+          toolset: 14.44
+
+      - name: Set up CMake
+        uses: lukka/get-cmake@latest
+        with:
+          cmakeVersion: "~3.31.0"
+          ninjaVersion: "~1.12.0"
+
+      - name: Restore vcpkg binary cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.vcpkg-cache
+          key: vcpkg-${{ runner.os }}-x64-${{ hashFiles('vcpkg.json', 'cmake/x64-windows-skse.cmake') }}
+          restore-keys: |
+            vcpkg-${{ runner.os }}-x64-
+
+      - name: Configure
+        shell: pwsh
+        env:
+          VCPKG_ROOT: ${{ github.workspace }}/vcpkg
+          VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/.vcpkg-cache
+        run: |
+          if (-not (Test-Path "$env:VCPKG_ROOT")) {
+            git clone https://github.com/microsoft/vcpkg.git "$env:VCPKG_ROOT"
+          }
+          & "$env:VCPKG_ROOT/bootstrap-vcpkg.bat" -disableMetrics
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --preset build-release-msvc -DCMAKE_INSTALL_PREFIX="$env:GITHUB_WORKSPACE/install" -DMOD_FOLDER="$env:GITHUB_WORKSPACE/stage"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build
+        shell: pwsh
+        env:
+          VCPKG_ROOT: ${{ github.workspace }}/vcpkg
+          VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/.vcpkg-cache
+        run: |
+          cmake --build --preset release-msvc --parallel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Stage distributable
+        shell: pwsh
+        run: |
+          $plugin = Get-ChildItem -Path build/release-msvc -Recurse -Filter "SexLabUtil.dll" -File | Select-Object -First 1
+          if (-not $plugin) { throw "SexLabUtil.dll was not produced by the build." }
+          $destination = "artifact/SKSE/Plugins"
+          New-Item -ItemType Directory -Force $destination | Out-Null
+          Copy-Item $plugin.FullName "$destination/SexLabUtil.dll"
+          New-Item -ItemType Directory -Force "$destination/SexLabAdapter" | Out-Null
+          Copy-Item data/SKSE/Plugins/SexLabAdapter/translation.json "$destination/SexLabAdapter/translation.json"
+          Copy-Item data/SKSE/Plugins/SexLabAdapter/settings.json "$destination/SexLabAdapter/settings.json"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SexLab-Adapter-${{ github.sha }}
+          path: artifact/
+          if-no-files-found: error
+          retention-days: 14
