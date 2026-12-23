@@ -58,11 +58,20 @@ namespace
         return it != roles.end() ? it->second : Role::kNone;
     }
 
+    // CommonLibSSE-NG does not currently expose Actor::GetFactionReaction, but the
+    // engine function remains available in the Address Library (SE 1.5.97 / AE 1.6.629+).
+    RE::FIGHT_REACTION FactionReaction(RE::Actor* a_actor, RE::Actor* a_target)
+    {
+        using func_t = RE::FIGHT_REACTION (*)(RE::Actor*, RE::Actor*);
+        static REL::Relocation<func_t> func{ REL::RelocationID(36658, 37666) };
+        return func(a_actor, a_target);
+    }
+
     // No single signal is enough: bandits have a neutral faction reaction, and undetected predators only show up by
     // faction. Calming a neutral by mistake does nothing.
     bool MayAttack(RE::Actor* a_actor, RE::Actor* a_target)
     {
-        const auto reaction = a_actor->GetFactionReaction(a_target);
+        const auto reaction = FactionReaction(a_actor, a_target);
         const auto* base = a_actor->GetActorBase();
         const bool fierce = base && base->GetAggressionLevel() >= RE::ACTOR_AGGRESSION::kVeryAggressive;
         return a_actor->IsHostileToActor(a_target) || reaction == RE::FIGHT_REACTION::kEnemy ||
